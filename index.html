@@ -1,0 +1,302 @@
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Lectura de Medidores</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1F4E79">
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+margin:0;
+background:#eef3f8
+}
+
+header{
+background:#1F4E79;
+color:white;
+padding:15px;
+text-align:center
+}
+
+input,button{
+padding:10px;
+border-radius:8px;
+border:1px solid #ccc;
+font-size:14px
+}
+
+button{
+background:#2e86c1;
+color:white;
+border:none
+}
+
+.lista{
+padding:10px
+}
+
+.usuario{
+background:white;
+padding:12px;
+margin-bottom:8px;
+border-left:6px solid #2e86c1;
+border-radius:8px;
+cursor:pointer
+}
+
+.usuario.capturado{
+border-left-color:#27ae60
+}
+
+.captura{
+display:none;
+padding:10px
+}
+
+.big{
+font-size:28px;
+text-align:center;
+width:100%;
+padding:14px
+}
+
+.stats{
+display:flex;
+gap:10px;
+padding:10px
+}
+
+.stat{
+background:white;
+padding:10px;
+flex:1;
+text-align:center;
+border-radius:8px
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>💧 Captura de Lecturas</h2>
+<div id="fecha"></div>
+</header>
+
+<div style="padding:10px">
+
+<input type="file" id="excelFile">
+
+<input placeholder="Buscar..." id="buscar">
+
+<button onclick="descargarCSV()">Descargar CSV</button>
+
+</div>
+
+<div class="stats">
+
+<div class="stat">
+<div id="statCapturados">0</div>
+<div>Capturados</div>
+</div>
+
+<div class="stat">
+<div id="statConsumo">0</div>
+<div>Total m³</div>
+</div>
+
+</div>
+
+<div class="lista" id="lista"></div>
+
+<div class="captura" id="captura">
+
+<h3 id="capNombre"></h3>
+
+<div>Lectura anterior: <b id="lecAnterior"></b></div>
+
+<input type="number" class="big" id="lectura" onkeydown="teclaEnter(event)">
+
+<br><br>
+
+<input type="file" accept="image/*" capture="environment" id="foto">
+
+<br><br>
+
+<textarea id="obs" placeholder="Observaciones"></textarea>
+
+<br><br>
+
+<button onclick="guardar()">Guardar</button>
+
+<button onclick="volver()">Volver</button>
+
+</div>
+
+<script>
+
+let USUARIOS=[]
+let capturas={}
+let actual=null
+
+document.getElementById("fecha").textContent=
+new Date().toLocaleDateString()
+
+function render(){
+
+let html=""
+
+USUARIOS.forEach(u=>{
+
+const c=capturas[u.CONTRATO]
+
+html+=`
+<div class="usuario ${c?'capturado':''}" onclick="abrir('${u.CONTRATO}')">
+<b>${u.NOMBRE}</b><br>
+${u.CALLE} · Contrato ${u.CONTRATO}
+</div>
+`
+
+})
+
+document.getElementById("lista").innerHTML=html
+
+stats()
+
+}
+
+function abrir(id){
+
+actual=USUARIOS.find(u=>u.CONTRATO==id)
+
+document.getElementById("capNombre").textContent=actual.NOMBRE
+document.getElementById("lecAnterior").textContent=actual.LECTURA_ANTERIOR
+
+document.getElementById("captura").style.display="block"
+
+}
+
+function volver(){
+
+document.getElementById("captura").style.display="none"
+
+}
+
+function teclaEnter(e){
+
+if(e.key==="Enter")guardar()
+
+}
+
+function guardar(){
+
+const lec=parseFloat(document.getElementById("lectura").value)
+
+if(isNaN(lec))return
+
+navigator.geolocation.getCurrentPosition(pos=>{
+
+capturas[actual.CONTRATO]={
+lectura:lec,
+consumo:lec-actual.LECTURA_ANTERIOR,
+gps:pos.coords.latitude+","+pos.coords.longitude,
+obs:document.getElementById("obs").value
+}
+
+render()
+
+})
+
+volver()
+
+}
+
+function stats(){
+
+const cap=Object.keys(capturas).length
+
+const total=Object.values(capturas)
+.reduce((s,c)=>s+c.consumo,0)
+
+document.getElementById("statCapturados").textContent=cap
+
+document.getElementById("statConsumo").textContent=total
+
+}
+
+function descargarCSV(){
+
+let csv="CONTRATO,NOMBRE,CALLE,ANTERIOR,ACTUAL,CONSUMO,GPS,OBS\n"
+
+USUARIOS.forEach(u=>{
+
+const c=capturas[u.CONTRATO]
+
+if(c){
+
+csv+=`${u.CONTRATO},${u.NOMBRE},${u.CALLE},${u.LECTURA_ANTERIOR},${c.lectura},${c.consumo},${c.gps},${c.obs}\n`
+
+}
+
+})
+
+const blob=new Blob([csv],{type:"text/csv"})
+
+const url=URL.createObjectURL(blob)
+
+const a=document.createElement("a")
+
+a.href=url
+
+a.download="lecturas.csv"
+
+a.click()
+
+}
+
+document.getElementById("excelFile")
+.addEventListener("change",function(e){
+
+const file=e.target.files[0]
+
+const reader=new FileReader()
+
+reader.onload=function(evt){
+
+const data=new Uint8Array(evt.target.result)
+
+const workbook=XLSX.read(data,{type:"array"})
+
+const hoja=workbook.Sheets[workbook.SheetNames[0]]
+
+USUARIOS=XLSX.utils.sheet_to_json(hoja)
+
+render()
+
+}
+
+reader.readAsArrayBuffer(file)
+
+})
+
+if('serviceWorker' in navigator){
+
+navigator.serviceWorker.register("service-worker.js")
+
+}
+
+</script>
+
+</body>
+</html>
+```
